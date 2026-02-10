@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Table Tennis Game (All Features)</title>
+  <style>
+    html, body { height: 100%; margin: 0; padding: 0; }
+    body {
+      background: url('https://raw.githubusercontent.com/https-deeplearning-ai/lc-build-with-andrew-platform/main/img/tabletennis43.jpg') no-repeat center center fixed;
+      background-size: cover;
+      height: 100%;
+      overflow: hidden;
+    }
+    #controls, #scoreboard, #highscore {
+      text-align: center;
+      margin-top: 14px;
+      position: relative;
+      z-index: 2;
+    }
+    #controls label, #controls input, #controls button, #controls select {
+      color: #fafafa; font-size: 16px; font-family: sans-serif;
+      margin: 0 8px;
+    }
+    #modeNote { color: #eafc4a; font-size: 15px; margin-left: 6px; }
+    h2, p {
+      color: #fafafa; text-align: center; font-family: sans-serif; margin-bottom: 4px;
+      position: relative; z-index: 2; text-shadow: 1px 2px 8px #222;
+    }
+    #scoreboard span { font-size: 28px; margin: 0 18px; color: #fff; font-family: sans-serif;}
+    #scoreboard .winner { color: #1cff90; font-weight: bold;}
+    #highscore { margin-bottom: -8px; color: #fad646; font-size: 20px;}
+    #game {
+      display: block; position: absolute; top: 163px; left: 0; z-index: 1;
+      background: transparent;
+    }
+    #musicControl {
+      color: #fff;
+      background: #228B22;
+      border: none;
+      font-size: 18px;
+      border-radius: 8px;
+      margin-left: 28px;
+      cursor: pointer;
+    }
+    #musicControl:hover {
+      background:#2ae245; color: #222;
+    }
+  </style>
+</head>
+<body>
+  <h2>Table Tennis Game (Pong)</h2>
+  <p>Use <b>UP/DOWN</b> keys for Player 1. In 2-player mode, use <b>W/S</b> for Player 2 (left paddle).</p>
+  <div id="controls">
+    <label>Difficulty:</label>
+    <button id="easyBtn">Easy</button>
+    <button id="mediumBtn">Medium</button>
+    <button id="hardBtn">Hard</button>
+    <label for="pointsInput">Points to win:</label>
+    <input id="pointsInput" type="number" value="5" min="1" max="99" style="width:40px;">
+    <label for="speedSelect">Ball speed:</label>
+    <select id="speedSelect">
+      <option value="3">Slow</option>
+      <option value="5" selected>Normal</option>
+      <option value="8">Fast</option>
+    </select>
+    <label for="modeSelect">Mode:</label>
+    <select id="modeSelect">
+      <option value="cpu">Player vs Computer</option>
+      <option value="2p">Player vs Player</option>
+    </select>
+    <button id="musicControl">Play Music ♫</button>
+    <span id="modeNote"></span>
+  </div>
+  <div id="highscore"></div>
+  <canvas id="game"></canvas>
+  <div id="scoreboard">
+    <span id="playerScore">0</span>
+    <span>:</span>
+    <span id="cpuScore">0</span>
+    <span id="winnerMsg"></span>
+  </div>
+
+  <!-- Sound: Paddle hit -->
+  <audio id="beep" src="https://cdn.pixabay.com/audio/2022/10/16/audio_12f230cd21.mp3"></audio>
+  <!-- Fun free background music by <https://pixabay.com/music/> -->
+  <audio id="bgMusic" loop src="https://cdn.pixabay.com/audio/2023/04/11/audio_128bff46c3.mp3"></audio>
+
+  <script>
+    // DOM elements
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const easyBtn = document.getElementById('easyBtn');
+    const mediumBtn = document.getElementById('mediumBtn');
+    const hardBtn = document.getElementById('hardBtn');
+    const speedSelect = document.getElementById('speedSelect');
+    const pointsInput = document.getElementById('pointsInput');
+    const modeSelect = document.getElementById('modeSelect');
+    const playerScoreSpan = document.getElementById('playerScore');
+    const cpuScoreSpan = document.getElementById('cpuScore');
+    const winnerMsgSpan = document.getElementById('winnerMsg');
+    const highscoreDiv = document.getElementById('highscore');
+    const beepSound = document.getElementById('beep');
+    const bgMusic = document.getElementById('bgMusic');
+    const musicControl = document.getElementById('musicControl');
+    const modeNote = document.getElementById('modeNote');
+
+    // Responsive canvas
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = Math.max(300, window.innerHeight - 270);
+    }
+    resizeCanvas();
+    window.addEventListener('resize', () => {
+      resizeCanvas();
+      playerY = (canvas.height - paddleHeight) / 2;
+      cpuY = (canvas.height - paddleHeight) / 2;
+      player2Y = (canvas.height - paddleHeight) / 2;
+      draw();
+    });
+
+    // Settings
+    let difficulty = 'Medium';
+    let cpuSpeed = 0.7;
+    let pointsToWin = 5;
+    let baseBallSpeed = 5;
+    let mode = 'cpu'; // 'cpu' or '2p'
+
+    function updateDifficulty(diff) {
+      difficulty = diff;
+      if (diff === 'Easy') cpuSpeed = 0.4;
+      if (diff === 'Medium') cpuSpeed = 0.7;
+      if (diff === 'Hard') cpuSpeed = 1.1;
+      [easyBtn, mediumBtn, hardBtn].forEach(b => b.style.background = '');
+      if (diff === 'Easy') easyBtn.style.background = '#04a6f5';
+      if (diff === 'Medium') mediumBtn.style.background = '#04a6f5';
+      if (diff === 'Hard') hardBtn.style.background = '#04a6f5';
+      resetGame();
+    }
+    easyBtn.onclick = () => updateDifficulty('Easy');
+    mediumBtn.onclick = () => updateDifficulty('Medium');
+    hardBtn.onclick = () => updateDifficulty('Hard');
+
+    speedSelect.onchange = function(){
+      baseBallSpeed = parseInt(speedSelect.value, 10);
+      resetGame();
+    }
+    pointsInput.onchange = function () {
+      pointsToWin = Math.max(1, Math.min(99, parseInt(pointsInput.value, 10) || 1));
+      pointsInput.value = pointsToWin;
+      resetGame();
+    };
+    modeSelect.onchange = function () {
+      mode = modeSelect.value;
+      resetGame();
+      modeNote.textContent = (mode === "2p") ? "(Player 2: W/S keys)" : "";
+    }
+
+    // Music controls
+    let musicPlaying = false;
+    musicControl.onclick = function(){
+      if(musicPlaying){
+        bgMusic.pause();
+        musicControl.textContent = "Play Music ♫";
+        musicPlaying = false;
+      } else {
+        bgMusic.volume = 0.3;
+        bgMusic.play();
+        musicControl.textContent = "Pause Music ❚❚";
+        musicPlaying = true;
+      }
+    }
+
+    // Paddle and game settings
+    const paddleWidth = 12, paddleHeight = 80;
+    let playerY = (canvas.height - paddleHeight) / 2;
+    let cpuY = (canvas.height - paddleHeight) / 2;
+    let player2Y = (canvas.height - paddleHeight) / 2; // for 2-player
+    const paddleSpeed = 6;
+
+    // Ball
+    let ballX = 300, ballY = 200;
+    let ballVX = baseBallSpeed, ballVY = 3;
+    let ballSize = 14;
+
+    // Power-up
+    let powerup = {active: false, x: 0, y: 0, size: 30, timer: 0};
+
+    // Score
+    let playerScore = 0, cpuScore = 0;
+    let gameOver = false;
+    let highScore = Number(localStorage.getItem('tabletennis_highscore') || 0);
+
+    // Input
+    let upPressed = false, downPressed = false;
+    let wPressed = false, sPressed = false;
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp') upPressed = true;
+      if (e.key === 'ArrowDown') downPressed = true;
+      if (e.key.toLowerCase() === 'w') wPressed = true;
+      if (e.key.toLowerCase() === 's') sPressed = true;
+    });
+    document.addEventListener('keyup', (e) => {
+      if (e.key === 'ArrowUp') upPressed = false;
+      if (e.key === 'ArrowDown') downPressed = false;
+      if (e.key.toLowerCase() === 'w') wPressed = false;
+      if (e.key.toLowerCase() === 's') sPressed = false;
+    });
+
+    function draw() {
+      // Green playground
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#228B22";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Mid line
+      ctx.setLineDash([8, 8]);
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(canvas.width/2, 0);
+      ctx.lineTo(canvas.width/2, canvas.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+
+      // Powerup (if present)
+      if(powerup.active){
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.arc(powerup.x, powerup.y, powerup.size/2, 0, Math.PI*2);
+        ctx.fillStyle = "gold";
+        ctx.shadowColor = "#FFFF00";
+        ctx.shadowBlur = 18;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        // Star
+        ctx.beginPath();
+        let spikes = 5, outerRadius = powerup.size/2, innerRadius = powerup.size/4;
+        let rot = Math.PI / 2 * 3, x = powerup.x, y = powerup.y;
+        ctx.moveTo(x, y - outerRadius);
+        for(let i = 0; i < spikes; i++){
+          ctx.lineTo(
+            x + Math.cos(rot) * outerRadius,
+            y + Math.sin(rot) * outerRadius
+          );
+          rot += Math.PI / spikes;
+          ctx.lineTo(
+            x + Math.cos(rot) * innerRadius,
+            y + Math.sin(rot) * innerRadius
+          );
+          rot += Math.PI / spikes;
+        }
+        ctx.lineTo(x, y - outerRadius);
+        ctx.closePath();
+        ctx.fillStyle = "#fff500";
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Left paddle (player 1 or player 2)
+      ctx.fillStyle = "#F5F5DC";
+      ctx.fillRect(10, (mode==="2p"?player2Y:playerY), paddleWidth, paddleHeight);
+
+      // Right paddle (Player 1 or Computer)
+      ctx.fillStyle = "#F5F5DC";
+      ctx.fillRect(canvas.width - 10 - paddleWidth, cpuY, paddleWidth, paddleHeight);
+
+      // Ball
+      ctx.beginPath();
+      ctx.arc(ballX, ballY, ballSize/2, 0, Math.PI*2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+    }
+
+    function updateHighScore(newScore){
+      if(newScore > highScore){
+        highScore = newScore;
+        localStorage.setItem('tabletennis_highscore', highScore);
+      }
+      highscoreDiv.textContent = "Your High Score: " + highScore;
+    }
+
+    function playBeep(){
+      beepSound.currentTime = 0;
+      beepSound.play();
+    }
+
+    function gameLoop() {
+      if (!gameOver) {
+        // Move left paddle
+        if(mode === "2p"){
+          if (wPressed) player2Y -= paddleSpeed;
+          if (sPressed) player2Y += paddleSpeed;
+          player2Y = Math.max(0, Math.min(canvas.height - paddleHeight, player2Y));
+        } else {
+          if (upPressed) playerY -= paddleSpeed;
+          if (downPressed) playerY += paddleSpeed;
+          playerY = Math.max(0, Math.min(canvas.height - paddleHeight, playerY));
+        }
+        // Right paddle (CPU or Player 1)
+        if(mode === "2p") {
+          // Player 1 (arrow keys)
+          if (upPressed) cpuY -= paddleSpeed;
+          if (downPressed) cpuY += paddleSpeed;
+          cpuY = Math.max(0, Math.min(canvas.height - paddleHeight, cpuY));
+        } else {
+          // CPU
+          let cpuCenter = cpuY + paddleHeight / 2;
+          if (cpuCenter < ballY - 12) cpuY += paddleSpeed * cpuSpeed;
+          if (cpuCenter > ballY + 12) cpuY -= paddleSpeed * cpuSpeed;
+          cpuY = Math.max(0, Math.min(canvas.height - paddleHeight, cpuY));
+        }
+
+        // Move ball
+        ballX += ballVX;
+        ballY += ballVY;
+
+        // Ball collision with top/bottom
+        if (ballY < 0 + ballSize/2 || ballY > canvas.height - ballSize/2) ballVY *= -1;
+
+        // Ball collision with left paddle (1p or 2p)
+        let leftPaddleY = (mode === "2p" ? player2Y : playerY);
+        if (ballX - ballSize/2 < 10 + paddleWidth &&
+            ballY > leftPaddleY && ballY < leftPaddleY + paddleHeight) {
+          ballVX = Math.abs(ballVX); // ensure rightward
+          let factor = (ballY - (leftPaddleY + paddleHeight/2)) / (paddleHeight/2);
+          ballVY = baseBallSpeed * factor;
+          ballX = 10 + paddleWidth + ballSize/2;
+          playBeep();
+        }
+
+        // Ball collision with right paddle (CPU or Player 1)
+        if (ballX + ballSize/2 > canvas.width - 10 - paddleWidth &&
+            ballY > cpuY && ballY < cpuY + paddleHeight) {
+          ballVX = -Math.abs(ballVX);
+          let factor = (ballY - (cpuY + paddleHeight/2)) / (paddleHeight/2);
+          ballVY = baseBallSpeed * factor;
+          ballX = canvas.width - 10 - paddleWidth - ballSize/2;
+          playBeep();
+        }
+
+        // Power-up: if ball hits powerup, ball becomes super fast temporarily
+        if(powerup.active){
+          let dx = ballX - powerup.x;
+          let dy = ballY - powerup.y;
+          let dist = Math.sqrt(dx*dx + dy*dy);
+          if(dist < (ballSize/2 + powerup.size/2)){
+            powerup.active = false;
+            powerup.timer = 80; // frames of speedup
+            ballVX *= 1.8;
+            ballVY *= 1.5;
+          }
+        }
+        // Powerup timer decrease
+        if(powerup.timer > 0){
+          powerup.timer -= 1;
+          if(powerup.timer === 0){
+            ballVX = (ballVX > 0 ? 1 : -1) * baseBallSpeed;
+            ballVY = Math.sign(ballVY) * Math.max(1, Math.abs(ballVY * 0.5));
+          }
+        }
+
+        // Randomly spawn powerup
+        if(!powerup.active && Math.random() < 0.001){ // about once every 16s
+          powerup.x = Math.random()*(canvas.width*0.6)+canvas.width*0.2;
+          powerup.y = Math.random()*(canvas.height*0.6)+canvas.height*0.2;
+          powerup.active = true;
+        }
+
+        // Left/right goal (score)
+        if (ballX < 0) {
+          cpuScore++;
+          if (cpuScore >= pointsToWin && cpuScore > playerScore) gameOver = true;
+          resetBall(-1);
+        }
+        if (ballX > canvas.width) {
+          playerScore++;
+          if (playerScore >= pointsToWin && playerScore > cpuScore) gameOver = true;
+          resetBall(1);
+          updateHighScore(playerScore);
+        }
+        updateScoreboard();
+      }
+
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function updateScoreboard() {
+      playerScoreSpan.textContent = playerScore;
+      cpuScoreSpan.textContent = cpuScore;
+      winnerMsgSpan.textContent = '';
+      winnerMsgSpan.className = '';
+      if (playerScore >= pointsToWin && playerScore > cpuScore) {
+        winnerMsgSpan.textContent = "  You Win!";
+        winnerMsgSpan.className = 'winner';
+      } else if (cpuScore >= pointsToWin && cpuScore > playerScore) {
+        winnerMsgSpan.textContent = (mode === "2p" ? "  Player 2 Wins!" : "  Computer Wins!");
+        winnerMsgSpan.className = 'winner';
+      }
+    }
+
+    function resetBall(direction) {
+      ballX = canvas.width/2;
+      ballY = canvas.height/2;
+      // Ball moves horizontally and randomly up/down
+      ballVX = baseBallSpeed * direction * (Math.random() > 0.5 ? 1 : -1);
+      ballVY = (Math.random() - 0.5) * baseBallSpeed * 1.1;
+      // Sometimes spawn a powerup
+      if(Math.random() < 0.2){
+        powerup.x = Math.random()*(canvas.width*0.6)+canvas.width*0.2;
+        powerup.y = Math.random()*(canvas.height*0.7)+canvas.height*0.15;
+        powerup.active = true;
+      } else {
+        powerup.active = false;
+      }
+    }
+
+    function resetGame() {
+      playerScore = 0; cpuScore = 0;
+      playerY = player2Y = cpuY = (canvas.height - paddleHeight) / 2;
+      gameOver = false;
+      powerup.active = false;
+      powerup.timer = 0;
+      resetBall(Math.random() > 0.5 ? 1 : -1);
+      updateScoreboard();
+    }
+
+    // ---- Initial Setup ----
+    updateDifficulty('Medium');
+    updateHighScore(highScore || 0);
+    updateScoreboard();
+    draw();
+    modeNote.textContent = (mode === "2p") ? "(Player 2: W/S keys)" : "";
+    gameLoop();
+
+    // Autoplay music if user interacts (required by some browsers)
+    document.body.addEventListener('click', function(){
+      if(!musicPlaying){
+        bgMusic.currentTime = 0;
+        bgMusic.play().then(()=>{}).catch(()=>{return;});
+        musicControl.textContent = "Pause Music ❚❚";
+        musicPlaying = true;
+      }
+    }, {once:true});
+  </script>
+</body>
+</html>
